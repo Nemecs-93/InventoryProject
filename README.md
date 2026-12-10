@@ -70,20 +70,24 @@ using protected routes.
 
 ## Deploy to Render
 
-The root `render.yaml` defines the API, static web app, background worker,
-PostgreSQL database, and private Key Value instance. To deploy:
+The root `render.yaml` defines a free-tier demo deployment with the API, static
+web app, PostgreSQL database, and private Key Value instance. It intentionally
+omits the background worker because Render does not offer a free worker plan.
+To deploy:
 
 1. Push this repository to GitHub.
 2. In the [Render Dashboard](https://dashboard.render.com/), create a new
    Blueprint and select this repository.
-3. Review the services and current pricing, then apply the Blueprint.
-   The API and worker use paid instances, and the database and Key Value use
-   persistent paid plans; creating the Blueprint can incur charges.
+3. Review the free-tier resource limits, then apply the Blueprint.
 4. Wait for the services to deploy, then open the `stockroom-web` URL.
 
-The Blueprint generates `JWT_SECRET`, runs Prisma migrations before deploying
-the API, and connects the services using Render's private network. The
-frontend API URL and API CORS origin are linked to the deployed service URLs.
+This setup does not require a payment method, but is for temporary demos only:
+the API may spin down when idle, the free PostgreSQL database expires after 30
+days and its data is deleted, and Key Value is limited to 25 MB without
+persistence. Queue jobs are not processed without the background worker.
+The Blueprint generates `JWT_SECRET`, runs Prisma migrations when the API
+starts, and connects the services using Render's private network. The frontend
+API URL and API CORS origin are linked to the deployed service URLs.
 
 ## CI
 
