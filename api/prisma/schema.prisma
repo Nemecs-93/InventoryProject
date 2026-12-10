@@ -1,0 +1,226 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum LocationKind {
+  WAREHOUSE
+  STORE
+  SERVICE_CENTRE
+}
+
+enum UnitState {
+  IN_STOCK
+  DEMO
+  SOLD
+  FAULTY
+  IN_SERVICE
+}
+
+enum SaleCondition {
+  NEW
+  USED
+}
+
+enum ServiceTicketStatus {
+  IN_SERVICE
+  RETURNED
+}
+
+enum CountStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum InventoryMovementType {
+  ADJUSTMENT
+}
+
+model Organization {
+  id          String              @id @default(uuid()) @db.Uuid
+  name        String              @db.VarChar(160)
+  createdAt   DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  memberships Membership[]
+  locations   Location[]
+  items       Item[]
+  units       Unit[]
+  events      InventoryEvent[]
+  tickets     ServiceTicket[]
+  counts      Count[]
+  movements   InventoryMovement[]
+
+  @@map("organizations")
+}
+
+model User {
+  id           String       @id @default(uuid()) @db.Uuid
+  email        String       @unique @db.VarChar(320)
+  passwordHash String       @map("password_hash") @db.VarChar(255)
+  memberships  Membership[]
+
+  @@map("users")
+}
+
+model Membership {
+  organizationId   String              @map("organization_id") @db.Uuid
+  userId           String              @map("user_id") @db.Uuid
+  role             String              @default("MEMBER") @db.VarChar(32)
+  organization     Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user             User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  events           InventoryEvent[]
+  counts           Count[]             @relation("CountApprover")
+  movementsByActor InventoryMovement[] @relation("MovementActor")
+
+  @@id([organizationId, userId])
+  @@map("memberships")
+}
+
+model Location {
+  id              String              @id @default(uuid()) @db.Uuid
+  organizationId  String              @map("organization_id") @db.Uuid
+  name            String              @db.VarChar(160)
+  kind            LocationKind        @default(STORE)
+  organization    Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  units           Unit[]
+  ticketsAtCentre ServiceTicket[]     @relation("ServiceCentre")
+  ticketReturns   ServiceTicket[]     @relation("ReturnLocation")
+  eventsFrom      InventoryEvent[]    @relation("EventFromLocation")
+  eventsTo        InventoryEvent[]    @relation("EventToLocation")
+  counts          Count[]
+  movements       InventoryMovement[]
+
+  @@unique([id, organizationId])
+  @@unique([organizationId, name])
+  @@map("locations")
+}
+
+model Item {
+  id             String              @id @default(uuid()) @db.Uuid
+  organizationId String              @map("organization_id") @db.Uuid
+  sku            String              @db.VarChar(64)
+  name           String              @db.VarChar(200)
+  tracksIdentity Boolean             @default(true) @map("tracks_identity")
+  organization   Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  units          Unit[]
+  counts         Count[]
+  movements      InventoryMovement[]
+
+  @@unique([id, organizationId])
+  @@unique([organizationId, sku])
+  @@map("items")
+}
+
+model Unit {
+  id             String           @id @default(uuid()) @db.Uuid
+  organizationId String           @map("organization_id") @db.Uuid
+  itemId         String           @map("item_id") @db.Uuid
+  locationId     String           @map("location_id") @db.Uuid
+  serialNumber   String?          @map("serial_number") @db.VarChar(128)
+  imei           String?          @db.VarChar(16)
+  state          UnitState        @default(IN_STOCK)
+  saleCondition  SaleCondition?   @map("sale_condition")
+  wasDemo        Boolean          @default(false) @map("was_demo")
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  item           Item             @relation(fields: [itemId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  location       Location         @relation(fields: [locationId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  events         InventoryEvent[]
+  tickets        ServiceTicket[]
+
+  @@unique([id, organizationId])
+  @@unique([organizationId, serialNumber])
+  @@unique([organizationId, imei])
+  @@index([organizationId, state, locationId])
+  @@map("units")
+}
+
+model InventoryEvent {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  unitId         String       @map("unit_id") @db.Uuid
+  actorUserId    String       @map("actor_user_id") @db.Uuid
+  fromState      UnitState?   @map("from_state")
+  toState        UnitState    @map("to_state")
+  fromLocationId String?      @map("from_location_id") @db.Uuid
+  toLocationId   String       @map("to_location_id") @db.Uuid
+  occurredAt     DateTime     @default(now()) @map("occurred_at") @db.Timestamptz(6)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  unit           Unit         @relation(fields: [unitId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  actor          Membership   @relation(fields: [organizationId, actorUserId], references: [organizationId, userId], onDelete: Restrict)
+  fromLocation   Location?    @relation("EventFromLocation", fields: [fromLocationId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  toLocation     Location     @relation("EventToLocation", fields: [toLocationId, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@index([organizationId, occurredAt])
+  @@map("inventory_events")
+}
+
+model ServiceTicket {
+  id                      String              @id @default(uuid()) @db.Uuid
+  organizationId          String              @map("organization_id") @db.Uuid
+  unitId                  String              @map("unit_id") @db.Uuid
+  serviceCentreLocationId String              @map("service_centre_location_id") @db.Uuid
+  returnLocationId        String?             @map("return_location_id") @db.Uuid
+  description             String              @db.VarChar(2000)
+  status                  ServiceTicketStatus @default(IN_SERVICE)
+  createdAt               DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  returnedAt              DateTime?           @map("returned_at") @db.Timestamptz(6)
+  organization            Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  unit                    Unit                @relation(fields: [unitId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  serviceCentre           Location            @relation("ServiceCentre", fields: [serviceCentreLocationId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  returnLocation          Location?           @relation("ReturnLocation", fields: [returnLocationId, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@unique([id, organizationId])
+  @@index([organizationId, status])
+  @@map("service_tickets")
+}
+
+model Count {
+  id              String             @id @default(uuid()) @db.Uuid
+  organizationId  String             @map("organization_id") @db.Uuid
+  itemId          String             @map("item_id") @db.Uuid
+  siteId          String             @map("site_id") @db.Uuid
+  countedQuantity Int                @map("counted_quantity")
+  systemQuantity  Int                @map("system_quantity")
+  status          CountStatus        @default(PENDING)
+  unitIdentifiers String[]           @default([]) @map("unit_identifiers")
+  approvedById    String?            @map("approved_by_id") @db.Uuid
+  approvedAt      DateTime?          @map("approved_at") @db.Timestamptz(6)
+  createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+  organization    Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  item            Item               @relation(fields: [itemId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  site            Location           @relation(fields: [siteId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  approvedBy      Membership?        @relation("CountApprover", fields: [organizationId, approvedById], references: [organizationId, userId], onDelete: Restrict)
+  movement        InventoryMovement?
+
+  @@unique([id, organizationId])
+  @@index([organizationId, status, createdAt])
+  @@map("counts")
+}
+
+model InventoryMovement {
+  id             String                @id @default(uuid()) @db.Uuid
+  organizationId String                @map("organization_id") @db.Uuid
+  countId        String                @unique @map("count_id") @db.Uuid
+  itemId         String                @map("item_id") @db.Uuid
+  siteId         String                @map("site_id") @db.Uuid
+  actorUserId    String                @map("actor_user_id") @db.Uuid
+  type           InventoryMovementType @default(ADJUSTMENT)
+  quantityDelta  Int                   @map("quantity_delta")
+  createdAt      DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  organization   Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  count          Count                 @relation(fields: [countId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  item           Item                  @relation(fields: [itemId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  site           Location              @relation(fields: [siteId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  actor          Membership            @relation("MovementActor", fields: [organizationId, actorUserId], references: [organizationId, userId], onDelete: Restrict)
+
+  @@unique([countId, organizationId])
+  @@index([organizationId, itemId, siteId, createdAt])
+  @@map("inventory_movements")
+}
